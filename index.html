@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>ペン入力検定シート — SWM</title>
+<style>
+:root{
+  /* トレーシングペーパー（製図フィルム）を地にする。ペンの検査なので紙の上でやる。 */
+  --film:      #E9EDEF;
+  --film-2:    #DFE5E9;
+  --rule:      #C2CED6;
+  --rule-bold: #A9B9C4;
+  --ink:       #12203A;
+  --bezel:     #1B2430;
+  --bezel-2:   #263243;
+  --on-bezel:  #DCE4EC;
+  --dim:       #8496A6;
+  --pass:      #157F52;
+  --warn:      #A8710E;
+  --fail:      #C0392B;
+  --reject:    #D64545;
+
+  --mono: ui-monospace, "SFMono-Regular", "SF Mono", "Roboto Mono", "DejaVu Sans Mono", monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", "Noto Sans JP", "Hiragino Sans", "Yu Gothic UI", sans-serif;
+}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{
+  height:100%;
+  overscroll-behavior:none;      /* 引っ張って更新を止める */
+  -webkit-text-size-adjust:100%;
+  -webkit-tap-highlight-color:transparent;
+}
+body{
+  font-family:var(--sans);
+  background:var(--bezel);
+  color:var(--on-bezel);
+  display:flex;
+  flex-direction:column;
+  height:100dvh;
+  overflow:hidden;
+}
+
+/* ───────── ヘッダ ───────── */
+header{
+  flex:0 0 auto;
+  display:flex;align-items:center;gap:8px;
+  padding:8px 10px;
+  background:var(--bezel);
+  border-bottom:1px solid #000;
+}
+.mark{
+  font-family:var(--mono);font-size:10px;letter-spacing:.18em;
+  color:var(--dim);white-space:nowrap;
+}
+#label{
+  flex:1 1 auto;min-width:0;
+  font-family:var(--mono);font-size:13px;
+  background:var(--bezel-2);color:var(--on-bezel);
+  border:1px solid #000;border-radius:3px;
+  padding:6px 8px;
+}
+#label::placeholder{color:#5C6B7A}
+#label:focus{outline:2px solid #4A6B8A;outline-offset:0}
+
+/* ───────── 判定チップ ───────── */
+#verdicts{
+  flex:0 0 auto;
+  display:grid;grid-template-columns:repeat(5,1fr);
+  gap:1px;background:#000;
+}
+.v{
+  background:var(--bezel-2);
+  padding:6px 3px 7px;
+  text-align:center;
+  border-top:2px solid #4A5766;
+  transition:border-color .15s;
+}
+.v .vn{font-size:10px;color:var(--dim);letter-spacing:.04em;display:block}
+.v .vv{font-family:var(--mono);font-size:12px;font-weight:600;display:block;margin-top:3px;color:#8FA2B3}
+.v[data-s="pass"]{border-top-color:var(--pass)}
+.v[data-s="pass"] .vv{color:#3FCB8B}
+.v[data-s="warn"]{border-top-color:var(--warn)}
+.v[data-s="warn"] .vv{color:#E5B45C}
+.v[data-s="fail"]{border-top-color:var(--fail)}
+.v[data-s="fail"] .vv{color:#F1786A}
+
+/* ───────── 検査面 ───────── */
+#stage{
+  position:relative;flex:1 1 auto;min-height:0;
+  background:var(--film);
+}
+#stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#pad{touch-action:none}          /* ← これが無いとブラウザがスクロールに奪う */
+#hud{pointer-events:none}
+
+/* ───────── 実測値 ───────── */
+#readout{
+  flex:0 0 auto;
+  display:grid;grid-template-columns:repeat(4,1fr);
+  gap:1px;background:#000;border-top:1px solid #000;
+}
+.r{background:var(--bezel);padding:5px 6px 6px}
+.r .rn{font-size:9px;color:var(--dim);letter-spacing:.08em}
+.r .rv{font-family:var(--mono);font-size:15px;line-height:1.25;color:#fff;font-variant-numeric:tabular-nums}
+.r .rv small{font-size:9px;color:var(--dim);font-weight:400}
+#bar{height:3px;background:#0C1119;margin-top:4px;border-radius:2px;overflow:hidden}
+#barfill{height:100%;width:0;background:#3FCB8B;transition:width .04s linear}
+
+/* ───────── 操作 ───────── */
+#bar2{
+  flex:0 0 auto;display:flex;gap:1px;background:#000;
+}
+#bar2 button{
+  flex:1;font-family:var(--sans);font-size:13px;
+  padding:11px 4px;border:0;
+  background:var(--bezel-2);color:var(--on-bezel);
+  cursor:pointer;
+}
+#bar2 button:active{background:#33445C}
+#bar2 button[aria-pressed="true"]{background:#2E5C7E;color:#fff}
+#bar2 button:focus-visible{outline:2px solid #7FB3D5;outline-offset:-2px}
+
+/* ───────── 折りたたみ ───────── */
+#drawer{
+  flex:0 0 auto;max-height:42vh;overflow-y:auto;
+  background:#141C26;border-top:1px solid #000;
+  -webkit-overflow-scrolling:touch;
+}
+details{border-bottom:1px solid #0A0F16}
+summary{
+  padding:10px 12px;font-size:12px;color:var(--dim);
+  cursor:pointer;list-style:none;letter-spacing:.04em;
+}
+summary::-webkit-details-marker{display:none}
+summary::before{content:"▸ ";color:#4A5766}
+details[open] summary::before{content:"▾ "}
+.body{padding:0 12px 12px}
+ol{margin-left:18px;font-size:12.5px;line-height:1.9;color:#B4C2CE}
+ol li::marker{font-family:var(--mono);color:var(--dim)}
+#log{font-family:var(--mono);font-size:10.5px;line-height:1.6;color:#93A5B5;white-space:pre-wrap;word-break:break-all}
+#out{
+  width:100%;height:190px;font-family:var(--mono);font-size:10.5px;
+  background:#0C1119;color:#B4C2CE;border:1px solid #2A3646;border-radius:3px;
+  padding:8px;resize:none;
+}
+.hint{font-size:11.5px;color:var(--dim);line-height:1.7;margin-top:6px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+
+<header>
+  <span class="mark">PEN&nbsp;TEST</span>
+  <input id="label" type="text" placeholder="端末名を入力（例: S26 Ultra / Chrome）" autocomplete="off" spellcheck="false">
+</header>
+
+<div id="verdicts">
+  <div class="v" id="v-type"><span class="vn">ペン判別</span><span class="vv">—</span></div>
+  <div class="v" id="v-pres"><span class="vn">筆圧</span><span class="vv">—</span></div>
+  <div class="v" id="v-rate"><span class="vn">取得速度</span><span class="vv">—</span></div>
+  <div class="v" id="v-palm"><span class="vn">手のひら</span><span class="vv">—</span></div>
+  <div class="v" id="v-hover"><span class="vn">ホバー</span><span class="vv">—</span></div>
+</div>
+
+<div id="stage">
+  <canvas id="pad"></canvas>
+  <canvas id="hud"></canvas>
+</div>
+
+<div id="readout">
+  <div class="r"><div class="rn">種別</div><div class="rv" id="o-type">—</div></div>
+  <div class="r"><div class="rn">筆圧</div><div class="rv" id="o-pres">—</div><div id="bar"><div id="barfill"></div></div></div>
+  <div class="r"><div class="rn">傾き</div><div class="rv" id="o-tilt">—</div></div>
+  <div class="r"><div class="rn">サンプル</div><div class="rv" id="o-rate">—</div></div>
+</div>
+
+<div id="bar2">
+  <button id="btn-clear" type="button">消去</button>
+  <button id="btn-filter" type="button" aria-pressed="false">ペンのみ描画</button>
+  <button id="btn-copy" type="button">結果をコピー</button>
+</div>
+
+<div id="drawer">
+  <details open>
+    <summary>検査手順</summary>
+    <div class="body">
+      <ol>
+        <li>端末名を上の欄に入力する</li>
+        <li>ペンで <b>ゆっくり → 速く</b> 線を引く（追従の遅れを見る）</li>
+        <li>ペンで <b>弱く → 強く</b> 押しながら引く（線が太くなるか）</li>
+        <li><b>手のひらを画面につけたまま</b>もう一度引く</li>
+        <li>ペンを画面から <b>1cm 浮かせて</b>動かす（ホバー）</li>
+        <li>「結果をコピー」→ 自分にメール／メモに貼る</li>
+      </ol>
+      <p class="hint">中央の破線帯＝筆圧スイープ用。右下の円＝手のひらを置く場所。赤い印はペンではなく指／手のひらとして受け取ったイベント。</p>
+    </div>
+  </details>
+  <details>
+    <summary>詳細ログ</summary>
+    <div class="body"><div id="log">待機中</div></div>
+  </details>
+  <details id="d-out">
+    <summary>コピー用テキスト</summary>
+    <div class="body"><textarea id="out" readonly></textarea></div>
+  </details>
+</div>
+
+<script>
+(function(){
+'use strict';
+
+/* ══════════ 状態 ══════════ */
+const S = {
+  types:new Set(), cancels:0,
+  pres:new Set(), pMin:1, pMax:0,
+  tilt:false, twist:false, barrel:false, eraser:false, hover:false,
+  samples:0, sampleMs:0, peakHz:0,
+  strokes:0, touchDuringPen:0, touchEver:false,
+  penDown:new Set(), touchDown:new Set(),
+  cur:0,
+  logs:[]
+};
+let filterPen=false;
+
+/* ══════════ Canvas ══════════ */
+const stage=document.getElementById('stage');
+const pad=document.getElementById('pad'), hud=document.getElementById('hud');
+const px=pad.getContext('2d'), hx=hud.getContext('2d');
+let W=0,H=0,DPR=1;
+
+function fit(){
+  DPR=Math.min(window.devicePixelRatio||1,3);
+  const r=stage.getBoundingClientRect();
+  W=Math.max(1,Math.round(r.width)); H=Math.max(1,Math.round(r.height));
+  // 描いた線を保持したままリサイズ
+  let keep=null;
+  if(pad.width&&pad.height){ keep=document.createElement('canvas'); keep.width=pad.width; keep.height=pad.height;
+    keep.getContext('2d').drawImage(pad,0,0); }
+  for(const c of [pad,hud]){ c.width=Math.round(W*DPR); c.height=Math.round(H*DPR); }
+  px.setTransform(DPR,0,0,DPR,0,0); hx.setTransform(DPR,0,0,DPR,0,0);
+  target();
+  if(keep) px.drawImage(keep,0,0,keep.width/DPR,keep.height/DPR);
+}
+
+/* 検査面そのものを指示書にする（店頭で説明文を読む時間はない） */
+function target(){
+  px.setTransform(DPR,0,0,DPR,0,0);
+  px.fillStyle=getComputedStyle(document.documentElement).getPropertyValue('--film').trim()||'#E9EDEF';
+  px.fillRect(0,0,W,H);
+  const G=24;
+  px.lineWidth=1;
+  for(let i=0,x=0;x<=W;x+=G,i++){ px.strokeStyle=(i%5===0)?'#A9B9C4':'#C2CED6';
+    px.beginPath(); px.moveTo(x+.5,0); px.lineTo(x+.5,H); px.stroke(); }
+  for(let i=0,y=0;y<=H;y+=G,i++){ px.strokeStyle=(i%5===0)?'#A9B9C4':'#C2CED6';
+    px.beginPath(); px.moveTo(0,y+.5); px.lineTo(W,y+.5); px.stroke(); }
+
+  // 筆圧スイープ帯
+  const by=Math.round(H*0.34), bh=Math.round(H*0.20);
+  px.save();
+  px.strokeStyle='#8FA6B5'; px.setLineDash([5,5]); px.lineWidth=1;
+  px.strokeRect(16.5,by+.5,W-33,bh);
+  px.setLineDash([]);
+  px.fillStyle='#7E93A3'; px.font='11px '+getComputedStyle(document.body).fontFamily;
+  px.fillText('弱',22,by+bh-8); px.textAlign='right'; px.fillText('強 →',W-22,by+bh-8);
+  px.textAlign='left'; px.fillText('筆圧スイープ',22,by+16);
+  px.restore();
+
+  // 手のひらゾーン
+  const cx=W-Math.min(78,W*0.24), cy=H-Math.min(78,H*0.22), rr=Math.min(58,W*0.19);
+  px.save();
+  px.strokeStyle='#B48A8A'; px.setLineDash([4,6]); px.lineWidth=1.5;
+  px.beginPath(); px.arc(cx,cy,rr,0,6.284); px.stroke(); px.setLineDash([]);
+  px.fillStyle='#A9807F'; px.font='11px '+getComputedStyle(document.body).fontFamily;
+  px.textAlign='center'; px.fillText('手のひら',cx,cy-3); px.fillText('を置く',cx,cy+12);
+  px.restore();
+}
+
+/* ══════════ 描画 ══════════ */
+const last=new Map();               // pointerId → {x,y}
+let live=null;                      // 最新の生ポインタ位置（遅れの目視用）
+
+function ink(a,b,pressure,kind){
+  const pen = kind==='pen';
+  px.lineCap='round'; px.lineJoin='round';
+  px.strokeStyle = pen ? '#12203A' : '#D64545';
+  px.lineWidth = pen ? (0.8 + pressure*11) : 2;
+  px.globalAlpha = pen ? 1 : 0.85;
+  px.beginPath(); px.moveTo(a.x,a.y); px.lineTo(b.x,b.y); px.stroke();
+  px.globalAlpha=1;
+}
+function reject(x,y){               // 指／手のひら接地点に朱の×
+  px.save(); px.strokeStyle='#D64545'; px.lineWidth=2; px.globalAlpha=.9;
+  px.beginPath(); px.moveTo(x-7,y-7); px.lineTo(x+7,y+7);
+  px.moveTo(x+7,y-7); px.lineTo(x-7,y+7); px.stroke(); px.restore();
+}
+
+/* ══════════ イベント ══════════ */
+function pos(e){ const r=pad.getBoundingClientRect(); return {x:e.clientX-r.left, y:e.clientY-r.top}; }
+
+function note(e,tag){
+  S.logs.unshift(
+    tag.padEnd(6)+' '+String(e.pointerType||'?').padEnd(6)+
+    ' p='+(e.pressure!=null?e.pressure.toFixed(3):'—')+
+    ' btn='+e.buttons+' id='+e.pointerId
+  );
+  if(S.logs.length>60) S.logs.length=60;
+}
+
+function measure(e){
+  if(e.pointerType) S.types.add(e.pointerType);
+  if(e.pointerType==='pen'){
+    if(e.buttons&1){
+      const p=Math.round((e.pressure||0)*1000)/1000;
+      S.pres.add(p); S.cur=p;
+      if(p<S.pMin)S.pMin=p; if(p>S.pMax)S.pMax=p;
+    }else if(e.type==='pointermove'||e.type==='pointerrawupdate'){
+      S.hover=true;                                  // 接地せず動いた＝ホバー検出
+    }
+    if(Math.abs(e.tiltX||0)>1||Math.abs(e.tiltY||0)>1) S.tilt=true;
+    if(Math.abs(e.twist||0)>0) S.twist=true;
+    if(e.buttons&2) S.barrel=true;
+    if(e.buttons&32) S.eraser=true;
+  }
+  if(e.pointerType==='touch') S.touchEver=true;
+}
+
+pad.addEventListener('pointerdown',e=>{
+  e.preventDefault();
+  measure(e); note(e,'DOWN');
+  const p=pos(e);
+  if(e.pointerType==='pen'){
+    S.penDown.add(e.pointerId); S.strokes++; last.set(e.pointerId,p);
+    if(S.touchDown.size>0) S.touchDuringPen+=S.touchDown.size;   // 手を先に置いてから描いた場合
+  }else{
+    S.touchDown.add(e.pointerId);
+    if(S.penDown.size>0) S.touchDuringPen++;                     // 描画中に手が触れた場合
+    if(!filterPen){ reject(p.x,p.y); last.set(e.pointerId,p); }
+  }
+  try{ pad.setPointerCapture(e.pointerId); }catch(_){}
+  paint();
+},{passive:false});
+
+pad.addEventListener('pointermove',e=>{
+  measure(e);
+  live={...pos(e),t:e.pointerType};
+  if(!(e.buttons&1)) return;
+  if(filterPen && e.pointerType!=='pen') return;
+
+  // 合体イベント＝実サンプリング。これを使わないと線がカクつく。
+  const raw = (typeof e.getCoalescedEvents==='function') ? e.getCoalescedEvents() : [e];
+  const n = raw.length||1;
+  S.samples += n;
+  const now=performance.now();
+  if(measure.t0){ const dt=now-measure.t0; if(dt>0&&dt<400){
+    S.sampleMs+=dt; const hz=n/dt*1000; if(hz>S.peakHz&&hz<20000) S.peakHz=hz;
+  }}
+  measure.t0=now;
+
+  let prev=last.get(e.pointerId)||pos(e);
+  for(const ev of raw){
+    const q=pos(ev);
+    ink(prev,q, ev.pressure!=null?ev.pressure:0.5, e.pointerType);
+    prev=q;
+  }
+  last.set(e.pointerId,prev);
+  paint();
+},{passive:false});
+
+function up(e){
+  measure(e);
+  if(e.type==='pointerup'||e.type==='pointercancel') note(e,e.type==='pointercancel'?'CANCEL':'UP');
+  if(e.type==='pointercancel') S.cancels++;           // 途中で線が切れる＝実装上の要注意点
+  S.penDown.delete(e.pointerId); S.touchDown.delete(e.pointerId); last.delete(e.pointerId);
+  if(e.pointerType==='pen'){ live=null; S.cur=0; }
+  paint();
+}
+for(const t of ['pointerup','pointercancel','pointerleave','pointerout']) pad.addEventListener(t,up);
+pad.addEventListener('contextmenu',e=>e.preventDefault());
+
+// 生更新があれば十字だけそちらで追う（インクとの差＝遅れ）
+if('onpointerrawupdate' in pad){
+  pad.addEventListener('pointerrawupdate',e=>{ measure(e); live={...pos(e),t:e.pointerType}; });
+}
+
+/* ══════════ HUD ══════════ */
+function hudLoop(){
+  hx.clearRect(0,0,W,H);
+  if(live){
+    hx.strokeStyle = live.t==='pen' ? '#1F6FB2' : '#D64545';
+    hx.lineWidth=1.5;
+    hx.beginPath(); hx.arc(live.x,live.y,13,0,6.284); hx.stroke();
+    hx.beginPath();
+    hx.moveTo(live.x-20,live.y); hx.lineTo(live.x-17,live.y);
+    hx.moveTo(live.x+17,live.y); hx.lineTo(live.x+20,live.y);
+    hx.moveTo(live.x,live.y-20); hx.lineTo(live.x,live.y-17);
+    hx.moveTo(live.x,live.y+17); hx.lineTo(live.x,live.y+20);
+    hx.stroke();
+  }
+  requestAnimationFrame(hudLoop);
+}
+requestAnimationFrame(hudLoop);
+
+/* ══════════ 判定 ══════════ */
+const $=id=>document.getElementById(id);
+function set(el,state,text){
+  const n=$(el); n.dataset.s=state; n.querySelector('.vv').textContent=text;
+}
+function hz(){ return S.sampleMs>0 ? S.samples/S.sampleMs*1000 : 0; }
+
+let raf=0;
+function paint(){ if(raf) return; raf=requestAnimationFrame(()=>{raf=0;render();}); }
+
+function render(){
+  const hasPen=S.types.has('pen');
+  set('v-type', hasPen?'pass':(S.types.size?'fail':''), hasPen?'pen':(S.types.size?[...S.types][0]:'—'));
+
+  const n=S.pres.size, span=S.pMax-S.pMin;
+  set('v-pres', n>=12&&span>=.3?'pass':(n>=3?'warn':(n?'fail':'')), n?n+'段':'—');
+
+  const h=hz();
+  set('v-rate', h>=120?'pass':(h>=60?'warn':(h?'fail':'')), h?Math.round(h)+'Hz':'—');
+
+  set('v-palm', S.touchDuringPen===0?(S.strokes?'pass':''):'warn',
+      S.strokes?(S.touchDuringPen+'件'):'—');
+
+  set('v-hover', S.hover?'pass':(hasPen?'warn':''), S.hover?'有':(hasPen?'無':'—'));
+
+  $('o-type').textContent = live?live.t:(S.types.size?[...S.types].join('/'):'—');
+  $('o-pres').textContent = n? (S.pMin.toFixed(2)+'–'+S.pMax.toFixed(2)) : '—';
+  $('barfill').style.width=Math.min(100,S.cur*100)+'%';
+  $('o-tilt').innerHTML = S.tilt?'有 <small>tilt</small>':(hasPen?'無':'—');
+  $('o-rate').innerHTML = h? Math.round(h)+' <small>Hz</small>' : '—';
+
+  $('log').textContent =
+    'ストローク '+S.strokes+' / サンプル '+S.samples+' / cancel '+S.cancels+
+    '\n種別 '+([...S.types].join(', ')||'—')+
+    '\n筆圧 '+(n?(n+'段 '+S.pMin.toFixed(3)+'–'+S.pMax.toFixed(3)):'未取得')+
+    '\n傾き '+(S.tilt?'有':'無')+' / ひねり '+(S.twist?'有':'無')+
+    ' / サイドボタン '+(S.barrel?'有':'無')+' / 消しゴム '+(S.eraser?'有':'無')+
+    '\npointerrawupdate '+(('onpointerrawupdate' in pad)?'対応':'非対応')+
+    '\n\n'+S.logs.join('\n');
+}
+
+/* ══════════ 出力 ══════════ */
+function summary(){
+  const h=hz(), n=S.pres.size;
+  const j=(k,v)=>k.padEnd(16,'　').slice(0,16)+' '+v;
+  return [
+    '── ペン入力検定 / SWM ──',
+    j('端末',        $('label').value||'(未入力)'),
+    j('日時',        new Date().toLocaleString('ja-JP')),
+    j('画面',        innerWidth+'×'+innerHeight+' @'+(window.devicePixelRatio||1)+'x'),
+    '',
+    j('ペン判別',    S.types.has('pen')?'✓ pen':'✗ '+([...S.types].join('/')||'未取得')),
+    j('筆圧',        n?(n>=12?'✓':'△')+' '+n+'段 ('+S.pMin.toFixed(3)+'–'+S.pMax.toFixed(3)+')':'✗ 未取得'),
+    j('取得速度',    h?((h>=120?'✓':h>=60?'△':'✗')+' '+Math.round(h)+'Hz / 瞬間'+Math.round(S.peakHz)+'Hz'):'✗ 未計測'),
+    j('手のひら混入', S.strokes?(S.touchDuringPen===0?'✓ 0件（OS側で遮断）':'△ '+S.touchDuringPen+'件（要フィルタ）'):'未実施'),
+    j('ホバー',      S.hover?'✓ 検出':'✗ 未検出'),
+    j('傾き',        S.tilt?'✓ 有':'－ 無'),
+    j('サイドボタン', S.barrel?'✓ 有':'－ 無'),
+    j('消しゴム',    S.eraser?'✓ 有':'－ 無'),
+    j('pointercancel', S.cancels+'件'+(S.cancels?'  ← 線が途切れる':'')),
+    j('rawupdate',   ('onpointerrawupdate' in pad)?'対応':'非対応'),
+    '',
+    j('ストローク',  S.strokes+' / サンプル '+S.samples),
+    '',
+    'UA: '+navigator.userAgent
+  ].join('\n');
+}
+
+$('btn-copy').addEventListener('click',async()=>{
+  const t=summary();
+  $('out').value=t; $('d-out').open=true;
+  const b=$('btn-copy'), o=b.textContent;
+  try{
+    await navigator.clipboard.writeText(t);
+    b.textContent='コピーしました';
+  }catch(_){
+    $('out').select();
+    b.textContent='下の欄から選択';
+  }
+  setTimeout(()=>b.textContent=o,1800);
+});
+
+$('btn-clear').addEventListener('click',()=>{
+  Object.assign(S,{types:new Set(),cancels:0,pres:new Set(),pMin:1,pMax:0,
+    tilt:false,twist:false,barrel:false,eraser:false,hover:false,
+    samples:0,sampleMs:0,peakHz:0,strokes:0,touchDuringPen:0,touchEver:false,
+    penDown:new Set(),touchDown:new Set(),cur:0,logs:[]});
+  measure.t0=0; last.clear(); live=null;
+  target();
+  for(const id of ['v-type','v-pres','v-rate','v-palm','v-hover']) set(id,'','—');
+  render();
+});
+
+$('btn-filter').addEventListener('click',e=>{
+  filterPen=!filterPen;
+  e.currentTarget.setAttribute('aria-pressed',String(filterPen));
+  e.currentTarget.textContent = filterPen?'全て描画':'ペンのみ描画';
+});
+
+/* ══════════ 起動 ══════════ */
+addEventListener('resize',fit);
+addEventListener('orientationchange',()=>setTimeout(fit,220));
+document.addEventListener('gesturestart',e=>e.preventDefault());
+fit(); render();
+})();
+</script>
+</body>
+</html>
